@@ -27,9 +27,6 @@
   #panel .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
   #bearing { font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
   #detail { font-size: 13px; opacity: .9; margin-top: 2px; }
-  #turn { font-size: 17px; font-weight: 700; margin-top: 6px; color: var(--gold); font-variant-numeric: tabular-nums; }
-  #turn.ok { color: #7ee2a8; }
-  #turn[hidden] { display: none; }
 
   #status {
     position: fixed; z-index: 1000; left: 10px; right: 10px;
@@ -54,17 +51,44 @@
   #bar button:active { transform: translateY(1px); }
   #bar button:disabled { opacity: .5; }
 
-  .me-wrap { position: relative; width: 18px; height: 18px; }
-  .me-arrow { position: absolute; left: -3px; top: -111px; width: 24px; height: 120px; transform-origin: 12px 120px; pointer-events: none; }
-  .me-arrow[hidden] { display: none; }
-  .me-arrow .shaft { stroke: #1a73e8; }
-  .me-arrow .head { fill: #1a73e8; }
-  .me-arrow.ok .shaft { stroke: #12a150; }
-  .me-arrow.ok .head { fill: #12a150; }
   .me-dot { position: relative; width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.4); }
   .kaaba { width: 26px; height: 26px; background: #111; border: 2px solid var(--gold); border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,.5); position: relative; }
   .kaaba::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 3px; background: var(--gold); }
   .leaflet-control-attribution { font-size: 10px; }
+
+  /* ----- Compass screen ----- */
+  #cv { position: fixed; inset: 0; z-index: 3000; background: #0b2a20; color: #fff; overflow: hidden;
+        display: flex; flex-direction: column; align-items: center; text-align: center;
+        padding: calc(env(safe-area-inset-top, 0px) + 18px) 16px calc(env(safe-area-inset-bottom, 0px) + 14px); }
+  #cv[hidden] { display: none; }
+  #cv > * { position: relative; }
+  #cv > #cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; }
+  #cv > #arLayer { position: absolute; inset: 0; pointer-events: none; }
+  #cam[hidden], #arLayer[hidden], #dialBig[hidden], #cvHead[hidden] { display: none; }
+  #cvHead .label { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; opacity: .7; }
+  #cvBearing { font-size: 22px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  #dialBig { flex: 1 1 auto; width: 100%; max-width: 420px; min-height: 0; margin: 8px 0; }
+  #cvSpacer { flex: 1 1 0; }
+  #cv:not(.ar) #cvSpacer { display: none; }
+  #cvMsg { font-size: 21px; font-weight: 700; color: #e9eeeb; min-height: 28px; font-variant-numeric: tabular-nums; }
+  #cvMsg.ok { color: var(--gold); }
+  #cvHint { font-size: 13px; opacity: .8; margin: 6px 0 14px; min-height: 18px; }
+  #cv.ar #cvMsg, #cv.ar #cvHint { background: rgba(0,0,0,.6); border-radius: 12px; padding: 8px 14px; opacity: 1; }
+  #cvBar { display: flex; gap: 8px; width: 100%; }
+  #cvBar button { flex: 1; min-height: 50px; border: 0; border-radius: 12px; font-size: 15px; font-weight: 600;
+                  color: #0f3d2e; background: #fff; -webkit-tap-highlight-color: transparent; }
+  #centre { fill: #44544e; }
+  #centreArrow { stroke: #0b2a20; }
+  #cv.aligned #centre { fill: var(--gold); }
+  #topMark { fill: #fff; }
+  #cv.aligned #topMark { fill: var(--gold); }
+  #arKaaba { position: absolute; left: 0; top: 0; width: 150px; height: 162px; margin: -81px 0 0 -75px;
+             filter: drop-shadow(0 6px 14px rgba(0,0,0,.55)); will-change: transform; }
+  #arKaaba[hidden], #arEdge[hidden] { display: none; }
+  #arEdge { position: absolute; top: 50%; margin-top: -34px; width: 68px; height: 68px; border-radius: 50%;
+            background: rgba(0,0,0,.6); color: var(--gold); font-size: 44px; line-height: 60px; font-weight: 700; text-align: center; }
+  #arEdge.r { right: 12px; }
+  #arEdge.l { left: 12px; }
   .leaflet-bottom.leaflet-right { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
 </style>
 </head>
@@ -85,7 +109,6 @@
     <div class="label">Qibla direction</div>
     <div id="bearing">--</div>
     <div id="detail">Waiting for your location…</div>
-    <div id="turn" hidden></div>
   </div>
 </div>
 
@@ -95,6 +118,40 @@
   <button id="btnMe" class="primary" type="button">My location</button>
   <button id="btnAll" type="button">Whole line</button>
   <button id="btnCompass" type="button">Compass</button>
+</div>
+
+<div id="cv" hidden>
+  <video id="cam" playsinline muted autoplay hidden></video>
+  <div id="arLayer" hidden>
+    <svg id="arKaaba" viewBox="0 0 120 130" hidden>
+      <polygon points="60,8 110,30 60,52 10,30" fill="#242424"/>
+      <polygon points="10,30 60,52 60,120 10,95" fill="#080808"/>
+      <polygon points="60,52 110,30 110,95 60,120" fill="#151515"/>
+      <polygon points="10,44 60,66 60,77 10,55" fill="#d9ae3f"/>
+      <polygon points="60,66 110,44 110,55 60,77" fill="#bf962c"/>
+      <polygon points="60,8 110,30 110,95 60,120 10,95 10,30" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.5" stroke-linejoin="round"/>
+    </svg>
+    <div id="arEdge" hidden></div>
+  </div>
+  <div id="cvHead">
+    <div class="label">Qibla direction</div>
+    <div id="cvBearing">--</div>
+  </div>
+  <svg id="dialBig" viewBox="-160 -176 320 340" aria-hidden="true">
+    <circle r="150" fill="#12382b"/>
+    <circle r="150" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="2"/>
+    <g id="rose"></g>
+    <path id="topMark" d="M0 -154 L11 -173 L-11 -173 Z"/>
+    <circle id="centre" r="62"/>
+    <path id="centreArrow" d="M0 34 L0 -32 M-26 -6 L0 -32 L26 -6" fill="none" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+  <div id="cvSpacer"></div>
+  <div id="cvMsg">Starting the compass…</div>
+  <div id="cvHint"></div>
+  <div id="cvBar">
+    <button id="cvMap" type="button">Back to map</button>
+    <button id="cvCam" type="button">Camera view</button>
+  </div>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -237,13 +294,7 @@
   var firstFix = true, manual = false;
   var qibla = null;         // bearing to the Kaaba from the current position
   var decl = 0;             // magnetic declination at the current position
-  var ME_HTML = '<div class="me-wrap">' +
-    '<svg class="me-arrow" id="meArrow" viewBox="0 0 24 120" hidden>' +
-    '<line x1="12" y1="118" x2="12" y2="16" stroke="#fff" stroke-width="7" stroke-linecap="round"/>' +
-    '<path d="M12 0 L23 21 L1 21 Z" fill="#fff"/>' +
-    '<line class="shaft" x1="12" y1="118" x2="12" y2="16" stroke-width="4" stroke-linecap="round"/>' +
-    '<path class="head" d="M12 3.5 L20.5 19.5 L3.5 19.5 Z"/>' +
-    '</svg><div class="me-dot"></div></div>';
+  var ME_HTML = '<div class="me-dot"></div>';
 
   function setPosition(pos, accuracy) {
     me = pos;
@@ -272,7 +323,8 @@
     qibla = b;
     var now = new Date();
     decl = declination(pos.lat, pos.lng, now.getFullYear() + now.getMonth() / 12);
-    drawHeading();
+    placeKaabaOnDial();
+    queueDraw();
     var km = angDist(pos, KAABA) * EARTH_KM;
     $('bearing').textContent = b.toFixed(1) + '\u00B0 from north';
     $('detail').textContent = 'Towards ' + compassWord(b) + ' \u00B7 ' +
@@ -320,9 +372,55 @@
     showStatus('Line drawn from the point you tapped. Tap again to adjust it.');
   });
 
-  // ---------- Compass (which way the phone is facing) ----------
+  // ---------- Compass screen (dial + camera view) ----------
 
-  var compassOn = false, magHeading = null, gotReading = false, drawQueued = false, calibShown = false;
+  var cv = $('cv'), cam = $('cam');
+  var mode = 'off';                 // 'off' | 'dial' | 'ar'
+  var magHeading = null, elev = 0;  // smoothed magnetic heading; camera tilt above the horizon (degrees)
+  var gotReading = false, drawQueued = false, badCompass = false, camStream = null;
+  var HFOV = 40, VFOV = 62;         // approximate visible camera angles in portrait
+  var SVGNS = 'http://www.w3.org/2000/svg';
+
+  // Build the rotating compass rose once.
+  (function buildRose() {
+    var rose = $('rose'), i, el;
+    for (i = 0; i < 360; i += 10) {
+      el = document.createElementNS(SVGNS, 'line');
+      var big = i % 90 === 0;
+      el.setAttribute('x1', 0); el.setAttribute('x2', 0);
+      el.setAttribute('y1', -146); el.setAttribute('y2', big ? -128 : -137);
+      el.setAttribute('stroke', big ? '#fff' : 'rgba(255,255,255,.55)');
+      el.setAttribute('stroke-width', big ? 3 : 1.5);
+      el.setAttribute('transform', 'rotate(' + i + ')');
+      rose.appendChild(el);
+    }
+    var names = ['N', 'E', 'S', 'W'];
+    for (i = 0; i < 4; i++) {
+      el = document.createElementNS(SVGNS, 'text');
+      el.textContent = names[i];
+      el.setAttribute('y', -104); el.setAttribute('text-anchor', 'middle');
+      el.setAttribute('font-size', 22); el.setAttribute('font-weight', 700);
+      el.setAttribute('fill', i === 0 ? '#e0a526' : '#fff');
+      el.setAttribute('transform', 'rotate(' + (i * 90) + ')');
+      rose.appendChild(el);
+    }
+    var k = document.createElementNS(SVGNS, 'g'), box = document.createElementNS(SVGNS, 'rect'), band = document.createElementNS(SVGNS, 'rect');
+    k.setAttribute('id', 'dialKaaba');
+    box.setAttribute('x', -15); box.setAttribute('y', -107); box.setAttribute('width', 30); box.setAttribute('height', 30);
+    box.setAttribute('rx', 3); box.setAttribute('fill', '#0a0a0a'); box.setAttribute('stroke', '#e0a526'); box.setAttribute('stroke-width', 2.5);
+    band.setAttribute('x', -15); band.setAttribute('y', -100); band.setAttribute('width', 30); band.setAttribute('height', 5); band.setAttribute('fill', '#e0a526');
+    k.appendChild(box); k.appendChild(band);
+    k.style.display = 'none';
+    rose.appendChild(k);
+  })();
+
+  function placeKaabaOnDial() {
+    var k = document.getElementById('dialKaaba');
+    if (!k || qibla === null) return;
+    k.style.display = '';
+    k.setAttribute('transform', 'rotate(' + qibla.toFixed(2) + ')');
+    $('cvBearing').textContent = qibla.toFixed(1) + '\u00B0 from north';
+  }
 
   function screenAngle() {
     if (window.screen && screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
@@ -330,80 +428,143 @@
   }
 
   function onOrient(e) {
-    if (!compassOn) return;
-    var raw = null;
-    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) raw = e.webkitCompassHeading;   // iPhone
-    else if (e.absolute === true && typeof e.alpha === 'number') raw = 360 - e.alpha;                              // Android
+    if (mode === 'off') return;
+    var raw = null, hasTilt = typeof e.beta === 'number' && typeof e.gamma === 'number';
+    var cB = 1, cG = 1, sB = 0, sG = 0;
+    if (hasTilt) { cB = Math.cos(e.beta * RAD); sB = Math.sin(e.beta * RAD); cG = Math.cos(e.gamma * RAD); sG = Math.sin(e.gamma * RAD); }
+
+    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) {
+      raw = e.webkitCompassHeading;                       // iPhone: already allows for how the phone is held
+    } else if (e.absolute === true && typeof e.alpha === 'number') {
+      var cA = Math.cos(e.alpha * RAD), sA = Math.sin(e.alpha * RAD);
+      if (!hasTilt || Math.abs(cB * cG) > 0.7) raw = 360 - e.alpha;                       // lying flat: where the top points
+      else raw = Math.atan2(-cA * sG - sA * sB * cG, -sA * sG + cA * sB * cG) / RAD;      // upright: where the back camera looks
+    }
     if (raw === null) return;
-    raw = (raw + screenAngle() + 360) % 360;
+    raw = ((raw + screenAngle()) % 360 + 360) % 360;
     gotReading = true;
     if (magHeading === null) magHeading = raw;
     else magHeading = (magHeading + ((raw - magHeading + 540) % 360 - 180) * 0.25 + 360) % 360;   // smooth out jitter
 
+    if (hasTilt) {
+      var el = Math.asin(Math.max(-1, Math.min(1, -cB * cG))) / RAD;
+      elev += (el - elev) * 0.25;
+    }
     var acc = e.webkitCompassAccuracy;
-    if (typeof acc === 'number' && (acc < 0 || acc > 25)) {
-      if (!calibShown) { calibShown = true; showStatus('The compass is not steady. Move the phone in a figure-8 a few times, away from metal.'); }
-    } else if (calibShown) { calibShown = false; hideStatus(); }
-
-    if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawHeading); }
+    badCompass = typeof acc === 'number' && (acc < 0 || acc > 25);
+    queueDraw();
   }
 
-  function drawHeading() {
+  function queueDraw() { if (!drawQueued) { drawQueued = true; requestAnimationFrame(draw); } }
+
+  function draw() {
     drawQueued = false;
-    var arrow = document.getElementById('meArrow'), turn = $('turn');
-    if (!compassOn || magHeading === null) {
-      if (arrow) arrow.setAttribute('hidden', '');
-      turn.hidden = true;
+    if (mode === 'off') return;
+    var msg = $('cvMsg'), hint = $('cvHint'), cube = $('arKaaba'), edge = $('arEdge');
+    var say = function (text, ok) { msg.textContent = text; msg.className = ok ? 'ok' : ''; cv.classList.toggle('aligned', !!ok); };
+
+    if (gotReading) {
+      hint.textContent = badCompass ? 'Compass not steady: move the phone in a figure-8, away from metal.'
+        : (mode === 'ar' ? 'Hold the phone upright and turn slowly.' : 'Hold the phone flat, with its top pointing away from you.');
+    }
+    if (qibla === null || magHeading === null) {
+      cube.setAttribute('hidden', ''); edge.setAttribute('hidden', '');
+      if (qibla === null) say('Waiting for your location\u2026', false);
       return;
     }
-    var heading = (magHeading + decl + 360) % 360;      // true north, same as the map
-    if (arrow) {
-      arrow.removeAttribute('hidden');
-      arrow.style.transform = 'rotate(' + heading.toFixed(1) + 'deg)';
-    }
-    if (qibla === null) { turn.hidden = true; return; }
-    var delta = (qibla - heading + 540) % 360 - 180;
+    var heading = (magHeading + decl + 360) % 360;        // true north, same as the map
+    var delta = (qibla - heading + 540) % 360 - 180;      // + means the Qibla is to the right
     var ok = Math.abs(delta) <= 3;
-    if (arrow) arrow.setAttribute('class', ok ? 'me-arrow ok' : 'me-arrow');
-    turn.hidden = false;
-    turn.className = ok ? 'ok' : '';
-    turn.textContent = ok ? '\u2713 You are facing the Qibla'
-      : (delta > 0 ? 'Turn right ' : 'Turn left ') + Math.round(Math.abs(delta)) + '\u00B0';
+    var turn = (delta > 0 ? 'Turn right ' : 'Turn left ') + Math.round(Math.abs(delta)) + '\u00B0';
+
+    $('rose').setAttribute('transform', 'rotate(' + (-heading).toFixed(1) + ')');
+
+    if (mode === 'dial') {
+      say(ok ? 'Your phone is pointing to the Qibla' : turn, ok);
+      return;
+    }
+    // Camera view: slide the Kaaba across the picture as the phone turns.
+    var W = cv.clientWidth, H = cv.clientHeight;
+    if (Math.abs(delta) > HFOV / 2 + 6) {
+      cube.setAttribute('hidden', '');
+      edge.removeAttribute('hidden');
+      edge.className = delta > 0 ? 'r' : 'l';
+      edge.textContent = delta > 0 ? '\u203A' : '\u2039';
+      say(turn, false);
+    } else {
+      edge.setAttribute('hidden', '');
+      cube.removeAttribute('hidden');
+      var x = W / 2 + (delta / (HFOV / 2)) * (W / 2);
+      var y = H / 2 + Math.max(-0.3, Math.min(0.3, elev / VFOV)) * H;
+      cube.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+      say(ok ? 'The Kaaba is in front of you' : turn, ok);
+    }
   }
 
-  function listenCompass(noReadingMsg) {
-    compassOn = true; magHeading = null; gotReading = false;
-    $('btnCompass').className = 'on';
+  function startSensors(noReadingMsg) {
+    magHeading = null; gotReading = false; badCompass = false;
+    $('cvMsg').textContent = 'Starting the compass\u2026'; $('cvMsg').className = ''; $('cvHint').textContent = '';
     window.addEventListener('deviceorientationabsolute', onOrient, true);
     window.addEventListener('deviceorientation', onOrient, true);
-    showStatus('Hold the phone flat, like a plate, with its top pointing away from you.');
     setTimeout(function () {
-      if (!compassOn) return;
-      if (gotReading) { if (!calibShown) hideStatus(); }
-      else showStatus(noReadingMsg || 'This phone or browser is not giving a compass reading. Use the gold line against the streets instead.');
+      if (mode === 'off' || gotReading) return;
+      $('cvMsg').textContent = 'No compass reading';
+      $('cvHint').textContent = noReadingMsg || 'This phone or browser is not giving a compass reading. Use the gold line on the map instead.';
     }, 3500);
   }
 
-  function stopCompass() {
-    compassOn = false; magHeading = null; calibShown = false;
-    $('btnCompass').className = '';
-    window.removeEventListener('deviceorientationabsolute', onOrient, true);
-    window.removeEventListener('deviceorientation', onOrient, true);
-    hideStatus();
-    drawHeading();
+  function setMode(m) {
+    mode = m;
+    cv.hidden = (m === 'off');
+    cv.classList.toggle('ar', m === 'ar');
+    cv.classList.remove('aligned');
+    $('dialBig').toggleAttribute('hidden', m !== 'dial');
+    $('cvHead').toggleAttribute('hidden', m !== 'dial');
+    $('arLayer').toggleAttribute('hidden', m !== 'ar');
+    cam.toggleAttribute('hidden', m !== 'ar');
+    $('cvCam').textContent = m === 'ar' ? 'Compass dial' : 'Camera view';
+    if (m !== 'ar') stopCamera();
+    if (m === 'off') {
+      window.removeEventListener('deviceorientationabsolute', onOrient, true);
+      window.removeEventListener('deviceorientation', onOrient, true);
+    } else queueDraw();
   }
 
-  $('btnCompass').addEventListener('click', function () {
-    if (compassOn) { stopCompass(); return; }
+  function stopCamera() {
+    if (camStream) { camStream.getTracks().forEach(function (t) { t.stop(); }); camStream = null; }
+    cam.srcObject = null;
+  }
+
+  function openCompass() {
     var DOE = window.DeviceOrientationEvent;
     if (!DOE) { showStatus('This phone or browser has no compass feature.'); return; }
+    var go = function (msg) { placeKaabaOnDial(); setMode('dial'); startSensors(msg); };
     if (typeof DOE.requestPermission === 'function') {          // iPhone asks first
       DOE.requestPermission().then(function (res) {
         // Even on a "no", listen anyway: some phones answer no here but still give readings.
-        listenCompass(res === 'granted' ? '' :
-          'Compass access was not allowed. Close this page fully, open it again, tap Compass and choose Allow.');
-      }).catch(function () { listenCompass(); });
-    } else listenCompass();
+        go(res === 'granted' ? '' : 'Compass access was not allowed. Close this page fully, open it again, tap Compass and choose Allow.');
+      }).catch(function () { go(); });
+    } else go();
+  }
+
+  $('btnCompass').addEventListener('click', openCompass);
+  $('cvMap').addEventListener('click', function () { setMode('off'); });
+
+  $('cvCam').addEventListener('click', function () {
+    if (mode === 'ar') { setMode('dial'); return; }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('cvHint').textContent = 'This browser cannot open the camera from a web page.';
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false })
+      .then(function (stream) {
+        if (mode === 'off') { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+        camStream = stream;
+        cam.srcObject = stream;
+        var p = cam.play(); if (p && p.catch) p.catch(function () {});
+        setMode('ar');
+      })
+      .catch(function () { $('cvHint').textContent = 'Camera access was not allowed, so the camera view cannot open.'; });
   });
 
   // ---------- Buttons ----------
