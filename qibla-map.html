@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Qibla Map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0f3d2e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Qibla Map">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  :root { --green:#0f3d2e; --gold:#e0a526; --paper:#ffffff; --ink:#14211c; --muted:#5b6b64; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: var(--ink); background: #dfe6e2; overflow: hidden; }
+  #map { position: fixed; inset: 0; z-index: 1; }
+
+  #panel {
+    position: fixed; z-index: 1000;
+    top: calc(env(safe-area-inset-top, 0px) + 10px); left: 10px; right: 10px;
+    background: var(--green); color: #fff; border-radius: 14px;
+    padding: 12px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.28);
+    display: flex; align-items: center; gap: 12px;
+  }
+  #dial { flex: 0 0 56px; width: 56px; height: 56px; }
+  #panel .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
+  #bearing { font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  #detail { font-size: 13px; opacity: .9; margin-top: 2px; }
+
+  #status {
+    position: fixed; z-index: 1000; left: 10px; right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 74px);
+    background: var(--paper); border-left: 4px solid var(--gold); border-radius: 10px;
+    padding: 10px 12px; font-size: 14px; line-height: 1.35;
+    box-shadow: 0 3px 10px rgba(0,0,0,.2);
+  }
+  #status[hidden] { display: none; }
+
+  #bar {
+    position: fixed; z-index: 1000; left: 10px; right: 10px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+    display: flex; gap: 8px;
+  }
+  #bar button {
+    flex: 1; min-height: 50px; border: 0; border-radius: 12px;
+    font-size: 15px; font-weight: 600; color: var(--green); background: var(--paper);
+    box-shadow: 0 3px 10px rgba(0,0,0,.22); -webkit-tap-highlight-color: transparent;
+  }
+  #bar button.primary { background: var(--green); color: #fff; }
+  #bar button:active { transform: translateY(1px); }
+  #bar button:disabled { opacity: .5; }
+
+  .me-dot { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.4); }
+  .kaaba { width: 26px; height: 26px; background: #111; border: 2px solid var(--gold); border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,.5); position: relative; }
+  .kaaba::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 3px; background: var(--gold); }
+  .leaflet-control-attribution { font-size: 10px; }
+  .leaflet-bottom.leaflet-right { bottom: calc(env(safe-area-inset-bottom, 0px) + 68px); }
+</style>
+</head>
+<body>
+
+<div id="map"></div>
+
+<div id="panel">
+  <svg id="dial" viewBox="0 0 56 56" aria-hidden="true">
+    <circle cx="28" cy="28" r="25" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
+    <text x="28" y="12" text-anchor="middle" font-size="9" font-weight="700" fill="#fff">N</text>
+    <g id="needle" transform="rotate(0 28 28)">
+      <path d="M28 9 L35 30 L28 26 L21 30 Z" fill="#e0a526"/>
+      <circle cx="28" cy="28" r="3" fill="#fff"/>
+    </g>
+  </svg>
+  <div>
+    <div class="label">Qibla direction</div>
+    <div id="bearing">--</div>
+    <div id="detail">Waiting for your location…</div>
+  </div>
+</div>
+
+<div id="status">Finding your location… please tap <b>Allow</b> if your phone asks.</div>
+
+<div id="bar">
+  <button id="btnMe" class="primary" type="button">My location</button>
+  <button id="btnAll" type="button">Whole line</button>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var KAABA = { lat: 21.422487, lng: 39.826206 };
+  var RAD = Math.PI / 180;
+  var EARTH_KM = 6371.0088;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var statusEl = $('status');
+
+  function showStatus(html) { statusEl.innerHTML = html; statusEl.hidden = false; }
+  function hideStatus() { statusEl.hidden = true; }
+
+  // ---------- Geometry (great circle = shortest path on the globe) ----------
+
+  // Initial compass bearing from point a to point b, degrees clockwise from true north.
+  function bearing(a, b) {
+    var p1 = a.lat * RAD, p2 = b.lat * RAD, dl = (b.lng - a.lng) * RAD;
+    var y = Math.sin(dl) * Math.cos(p2);
+    var x = Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl);
+    return (Math.atan2(y, x) / RAD + 360) % 360;
+  }
+
+  // Angular distance in radians.
+  function angDist(a, b) {
+    var p1 = a.lat * RAD, p2 = b.lat * RAD;
+    var dp = p2 - p1, dl = (b.lng - a.lng) * RAD;
+    var h = Math.sin(dp / 2) * Math.sin(dp / 2) +
+            Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) * Math.sin(dl / 2);
+    return 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  }
+
+  // Points along the great circle from a to b. Extra points close to the start
+  // keep the line's direction exact at street level, where it matters.
+  function greatCircle(a, b) {
+    var d = angDist(a, b);
+    if (d < 1e-7) return [[a.lat, a.lng], [b.lat, b.lng]];
+    var fr = [0, 0.00001, 0.0001, 0.001, 0.005, 0.01], i;
+    for (i = 2; i <= 100; i++) fr.push(i / 100);
+    var p1 = a.lat * RAD, l1 = a.lng * RAD, p2 = b.lat * RAD, l2 = b.lng * RAD;
+    var pts = [], prevLng = a.lng;
+    for (i = 0; i < fr.length; i++) {
+      var f = fr[i];
+      var A = Math.sin((1 - f) * d) / Math.sin(d), B = Math.sin(f * d) / Math.sin(d);
+      var x = A * Math.cos(p1) * Math.cos(l1) + B * Math.cos(p2) * Math.cos(l2);
+      var y = A * Math.cos(p1) * Math.sin(l1) + B * Math.cos(p2) * Math.sin(l2);
+      var z = A * Math.sin(p1) + B * Math.sin(p2);
+      var lat = Math.atan2(z, Math.sqrt(x * x + y * y)) / RAD;
+      var lng = Math.atan2(y, x) / RAD;
+      while (lng - prevLng > 180) lng -= 360;   // keep the line continuous
+      while (lng - prevLng < -180) lng += 360;  // across the date line
+      prevLng = lng;
+      pts.push([lat, lng]);
+    }
+    return pts;
+  }
+
+  function compassWord(deg) {
+    var names = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+    return names[Math.round(deg / 45) % 8];
+  }
+
+  // Exposed so the maths can be checked outside a browser.
+  if (typeof module !== 'undefined') { module.exports = { bearing: bearing, angDist: angDist, greatCircle: greatCircle, KAABA: KAABA, EARTH_KM: EARTH_KM }; return; }
+
+  // ---------- Map ----------
+
+  if (typeof L === 'undefined') {
+    showStatus('The map could not load. Check your internet connection, then reload this page.');
+    return;
+  }
+
+  var map = L.map('map', { zoomControl: false, worldCopyJump: false }).setView([KAABA.lat, KAABA.lng], 5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  L.marker([KAABA.lat, KAABA.lng], {
+    icon: L.divIcon({ className: '', html: '<div class="kaaba"></div>', iconSize: [26, 26], iconAnchor: [13, 13] }),
+    title: 'Kaaba', interactive: false
+  }).addTo(map);
+
+  var me = null;            // {lat, lng}
+  var meMarker = null, accCircle = null, lineOutline = null, line = null;
+  var firstFix = true, manual = false;
+
+  function setPosition(pos, accuracy) {
+    me = pos;
+    var ll = [pos.lat, pos.lng];
+    var pts = greatCircle(pos, KAABA);
+
+    if (!meMarker) {
+      meMarker = L.marker(ll, {
+        icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+        interactive: false, zIndexOffset: 1000
+      }).addTo(map);
+      lineOutline = L.polyline(pts, { color: '#0f3d2e', weight: 8, opacity: 0.9, smoothFactor: 0, interactive: false }).addTo(map);
+      line = L.polyline(pts, { color: '#e0a526', weight: 4, opacity: 1, smoothFactor: 0, interactive: false }).addTo(map);
+    } else {
+      meMarker.setLatLng(ll);
+      lineOutline.setLatLngs(pts);
+      line.setLatLngs(pts);
+    }
+
+    if (accuracy && accuracy > 0) {
+      if (!accCircle) accCircle = L.circle(ll, { radius: accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+      else accCircle.setLatLng(ll).setRadius(accuracy);
+    } else if (accCircle) { map.removeLayer(accCircle); accCircle = null; }
+
+    var b = bearing(pos, KAABA);
+    var km = angDist(pos, KAABA) * EARTH_KM;
+    $('bearing').textContent = b.toFixed(1) + '\u00B0 from north';
+    $('detail').textContent = 'Towards ' + compassWord(b) + ' \u00B7 ' +
+      (km < 10 ? km.toFixed(2) : Math.round(km).toLocaleString()) + ' km to the Kaaba';
+    $('needle').setAttribute('transform', 'rotate(' + b.toFixed(1) + ' 28 28)');
+
+    if (firstFix) { firstFix = false; map.setView(ll, 18); }
+  }
+
+  // ---------- Location ----------
+
+  function onFix(p) {
+    manual = false;
+    hideStatus();
+    setPosition({ lat: p.coords.latitude, lng: p.coords.longitude }, p.coords.accuracy);
+    if (p.coords.accuracy > 100) {
+      showStatus('Your location is only accurate to about ' + Math.round(p.coords.accuracy) +
+        ' m right now. Step outside or near a window for a sharper fix.');
+    }
+  }
+
+  function goManual(reason) {
+    if (me && !manual) return;   // already have a real GPS fix: keep it
+    manual = true;
+    showStatus(reason + ' <b>Tap the map on the spot where you are</b> and the line will be drawn from there.');
+  }
+
+  function onError(e) {
+    if (e && e.code === 1) goManual('Location permission was not given.');
+    else goManual('Your phone could not get a location fix.');
+  }
+
+  function startLocation() {
+    if (!('geolocation' in navigator)) { goManual('This browser has no location feature.'); return; }
+    if (window.isSecureContext === false) {
+      goManual('Location only works when this page is opened from a secure (https) link.');
+      return;
+    }
+    navigator.geolocation.watchPosition(onFix, onError, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  }
+
+  map.on('click', function (ev) {
+    if (!manual) return;
+    setPosition({ lat: ev.latlng.lat, lng: ev.latlng.lng }, 0);
+    showStatus('Line drawn from the point you tapped. Tap again to adjust it.');
+  });
+
+  // ---------- Buttons ----------
+
+  $('btnMe').addEventListener('click', function () {
+    if (me) map.setView([me.lat, me.lng], Math.max(map.getZoom(), 18));
+    else showStatus('Still waiting for your location…');
+  });
+
+  $('btnAll').addEventListener('click', function () {
+    if (line) map.fitBounds(line.getBounds(), { paddingTopLeft: [30, 110], paddingBottomRight: [30, 90] });
+    else map.setView([KAABA.lat, KAABA.lng], 16);
+  });
+
+  startLocation();
+})();
+</script>
+</body>
+</html>
