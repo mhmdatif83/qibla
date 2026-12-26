@@ -27,6 +27,9 @@
   #panel .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; opacity: .75; }
   #bearing { font-size: 26px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
   #detail { font-size: 13px; opacity: .9; margin-top: 2px; }
+  #turn { font-size: 17px; font-weight: 700; margin-top: 6px; color: var(--gold); font-variant-numeric: tabular-nums; }
+  #turn.ok { color: #7ee2a8; }
+  #turn[hidden] { display: none; }
 
   #status {
     position: fixed; z-index: 1000; left: 10px; right: 10px;
@@ -44,14 +47,21 @@
   }
   #bar button {
     flex: 1; min-height: 50px; border: 0; border-radius: 12px;
-    font-size: 15px; font-weight: 600; color: var(--green); background: var(--paper);
+    font-size: 14px; font-weight: 600; color: var(--green); background: var(--paper); padding: 0 4px;
     box-shadow: 0 3px 10px rgba(0,0,0,.22); -webkit-tap-highlight-color: transparent;
   }
-  #bar button.primary { background: var(--green); color: #fff; }
+  #bar button.primary, #bar button.on { background: var(--green); color: #fff; }
   #bar button:active { transform: translateY(1px); }
   #bar button:disabled { opacity: .5; }
 
-  .me-dot { width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.4); }
+  .me-wrap { position: relative; width: 18px; height: 18px; }
+  .me-arrow { position: absolute; left: -3px; top: -111px; width: 24px; height: 120px; transform-origin: 12px 120px; pointer-events: none; }
+  .me-arrow[hidden] { display: none; }
+  .me-arrow .shaft { stroke: #1a73e8; }
+  .me-arrow .head { fill: #1a73e8; }
+  .me-arrow.ok .shaft { stroke: #12a150; }
+  .me-arrow.ok .head { fill: #12a150; }
+  .me-dot { position: relative; width: 18px; height: 18px; border-radius: 50%; background: #1a73e8; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(26,115,232,.35), 0 1px 4px rgba(0,0,0,.4); }
   .kaaba { width: 26px; height: 26px; background: #111; border: 2px solid var(--gold); border-radius: 4px; box-shadow: 0 1px 5px rgba(0,0,0,.5); position: relative; }
   .kaaba::after { content: ""; position: absolute; left: 0; right: 0; top: 6px; height: 3px; background: var(--gold); }
   .leaflet-control-attribution { font-size: 10px; }
@@ -75,6 +85,7 @@
     <div class="label">Qibla direction</div>
     <div id="bearing">--</div>
     <div id="detail">Waiting for your location…</div>
+    <div id="turn" hidden></div>
   </div>
 </div>
 
@@ -83,6 +94,7 @@
 <div id="bar">
   <button id="btnMe" class="primary" type="button">My location</button>
   <button id="btnAll" type="button">Whole line</button>
+  <button id="btnCompass" type="button">Compass</button>
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -149,8 +161,58 @@
     return names[Math.round(deg / 45) % 8];
   }
 
+  // World Magnetic Model 2025 coefficients (NOAA/NCEI, public domain), valid 2025-2030.
+  var WMM={epoch:2025,g:[0,-29351.8,-1410.8,-2556.6,2951.1,1649.3,1361,-2404.1,1243.8,453.6,895,799.5,55.7,-281.1,12.1,-233.2,368.9,187.2,-138.7,-142,20.9,64.4,63.8,76.9,-115.7,-40.9,14.9,-60.7,79.5,-77,-8.8,59.3,15.8,2.5,-11.1,14.2,23.2,10.8,-17.5,2,-21.7,16.9,15,-16.8,0.9,4.6,7.8,3,-0.2,-2.5,-13.1,2.4,8.6,-8.7,-12.9,-1.3,-6.4,0.2,2,-1,-0.6,-0.9,1.5,0.9,-2.7,-3.9,2.9,-1.5,-2.5,2.4,-0.6,-0.1,-0.6,-0.1,1.1,-1,-0.2,2.6,-2,-0.2,0.3,1.2,-1.3,0.6,0.6,0.5,-0.1,-0.4,-0.2,-1.3,-0.7],h:[0,0,4545.4,0,-3133.6,-815.1,0,-56.6,237.5,-549.5,0,278.6,-133.9,212,-375.6,0,45.4,220.2,-122.9,43,106.1,0,-18.4,16.8,48.8,-59.8,10.9,72.7,0,-48.9,-14.4,-1,23.4,-7.4,-25.1,-2.3,0,7.1,-12.6,11.4,-9.7,12.7,0.7,-5.2,3.9,0,-24.8,12.2,8.3,-3.3,-5.2,7.2,-0.6,0.8,10,0,3.3,0,2.4,5.3,-9.1,0.4,-4.2,-3.8,0.9,-9.1,0,0,2.9,-0.6,0.2,0.5,-0.3,-1.2,-1.7,-2.9,-1.8,-2.3,0,-1.3,0.7,1,-1.4,0,0.6,-0.1,0.8,0.1,-1,0.1,0.2],gd:[0,12,9.7,-11.6,-5.2,-8,-1.3,-4.2,0.4,-15.6,-1.6,-2.4,-6,5.6,-7,0.6,1.4,0,0.6,2.2,0.9,-0.2,-0.4,0.9,1.2,-0.9,0.3,0.9,0,-0.1,-0.1,0.5,-0.1,-0.8,-0.8,0.8,-0.1,0.2,0,0.5,-0.1,0.3,0.2,0,0.2,0,-0.1,0.1,0.3,-0.3,0,0.3,-0.1,0.1,-0.1,0.1,0,0.1,0.1,0,-0.3,0,-0.1,-0.1,0,0,0,0,0,0,0,-0.1,0,0,-0.1,-0.1,-0.1,-0.1,0,0,0,0,0,0,0.1,0,0,0,-0.1,0,-0.1],hd:[0,0,-21.5,0,-27.7,-12.1,0,4,-0.3,-4.1,0,-1.1,4.1,1.6,-4.4,0,-0.5,2.2,0.4,1.7,1.9,0,0.3,-1.6,-0.4,0.9,0.7,0.9,0,0.6,0.5,-0.8,0,-1,0.6,-0.2,0,-0.2,0.5,-0.4,0.4,-0.5,-0.6,0.3,0.2,0,-0.3,0.3,-0.3,0.3,0.2,-0.1,-0.2,0.4,0.1,0,0,0,-0.2,0.1,-0.1,0.1,0,-0.1,0.2,0,0,0,0.1,0,0.1,0,0,0.1,0,0,0,0,0,0,0,-0.1,0.1,0,0,0,0,0,0,0,-0.1]};
+
+  // Magnetic declination (degrees, east positive) from the World Magnetic Model 2025.
+  // Phone compasses point to magnetic north; adding this gives true north, which the map uses.
+  function declination(lat, lng, year) {
+    var N = 12, a = 6378.137, b = 6356.7523142, re = 6371.2, RAD = Math.PI / 180;
+    var dt = year - WMM.epoch;
+    var phi = lat * RAD, lam = lng * RAD;
+    // geodetic -> geocentric (sea level)
+    var e2 = 1 - (b * b) / (a * a), sp = Math.sin(phi), cp = Math.cos(phi);
+    var rc = a / Math.sqrt(1 - e2 * sp * sp);
+    var xp = rc * cp, zp = rc * (1 - e2) * sp;
+    var r = Math.sqrt(xp * xp + zp * zp), phig = Math.asin(zp / r);
+    var s = Math.sin(phig), c = Math.cos(phig);
+    var P = [], dP = [], n, m, i;
+    for (n = 0; n <= N; n++) { P.push([]); dP.push([]); }
+    P[0][0] = 1; dP[0][0] = 0;
+    for (n = 1; n <= N; n++) {
+      for (m = 0; m <= n; m++) {
+        if (n === m) {
+          var k = n === 1 ? 1 : Math.sqrt(1 - 1 / (2 * n));
+          P[n][n] = k * c * P[n - 1][n - 1];
+          dP[n][n] = k * (c * dP[n - 1][n - 1] - s * P[n - 1][n - 1]);
+        } else {
+          var p2 = n - 2 >= m ? P[n - 2][m] : 0, d2 = n - 2 >= m ? dP[n - 2][m] : 0;
+          var q = Math.sqrt((n - 1) * (n - 1) - m * m), den = Math.sqrt(n * n - m * m);
+          P[n][m] = ((2 * n - 1) * s * P[n - 1][m] - q * p2) / den;
+          dP[n][m] = ((2 * n - 1) * (s * dP[n - 1][m] + c * P[n - 1][m]) - q * d2) / den;
+        }
+      }
+    }
+    var X = 0, Y = 0, Z = 0, ratio = re / r, rn = ratio * ratio;
+    for (n = 1; n <= N; n++) {
+      rn *= ratio;
+      for (m = 0; m <= n; m++) {
+        i = n * (n + 1) / 2 + m;
+        var g = WMM.g[i] + dt * WMM.gd[i], h = WMM.h[i] + dt * WMM.hd[i];
+        var cm = Math.cos(m * lam), sm = Math.sin(m * lam);
+        X -= rn * (g * cm + h * sm) * dP[n][m];
+        Y += rn * m * (g * sm - h * cm) * P[n][m];
+        Z -= (n + 1) * rn * (g * cm + h * sm) * P[n][m];
+      }
+    }
+    Y /= c;
+    var psi = phig - phi;
+    var Xg = X * Math.cos(psi) - Z * Math.sin(psi);
+    return Math.atan2(Y, Xg) / RAD;
+  }
+
   // Exposed so the maths can be checked outside a browser.
-  if (typeof module !== 'undefined') { module.exports = { bearing: bearing, angDist: angDist, greatCircle: greatCircle, KAABA: KAABA, EARTH_KM: EARTH_KM }; return; }
+  if (typeof module !== 'undefined') { module.exports = { bearing: bearing, angDist: angDist, greatCircle: greatCircle, declination: declination, KAABA: KAABA, EARTH_KM: EARTH_KM }; return; }
 
   // ---------- Map ----------
 
@@ -173,6 +235,15 @@
   var me = null;            // {lat, lng}
   var meMarker = null, accCircle = null, lineOutline = null, line = null;
   var firstFix = true, manual = false;
+  var qibla = null;         // bearing to the Kaaba from the current position
+  var decl = 0;             // magnetic declination at the current position
+  var ME_HTML = '<div class="me-wrap">' +
+    '<svg class="me-arrow" id="meArrow" viewBox="0 0 24 120" hidden>' +
+    '<line x1="12" y1="118" x2="12" y2="16" stroke="#fff" stroke-width="7" stroke-linecap="round"/>' +
+    '<path d="M12 0 L23 21 L1 21 Z" fill="#fff"/>' +
+    '<line class="shaft" x1="12" y1="118" x2="12" y2="16" stroke-width="4" stroke-linecap="round"/>' +
+    '<path class="head" d="M12 3.5 L20.5 19.5 L3.5 19.5 Z"/>' +
+    '</svg><div class="me-dot"></div></div>';
 
   function setPosition(pos, accuracy) {
     me = pos;
@@ -181,7 +252,7 @@
 
     if (!meMarker) {
       meMarker = L.marker(ll, {
-        icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18], iconAnchor: [9, 9] }),
+        icon: L.divIcon({ className: '', html: ME_HTML, iconSize: [18, 18], iconAnchor: [9, 9] }),
         interactive: false, zIndexOffset: 1000
       }).addTo(map);
       lineOutline = L.polyline(pts, { color: '#0f3d2e', weight: 8, opacity: 0.9, smoothFactor: 0, interactive: false }).addTo(map);
@@ -198,6 +269,10 @@
     } else if (accCircle) { map.removeLayer(accCircle); accCircle = null; }
 
     var b = bearing(pos, KAABA);
+    qibla = b;
+    var now = new Date();
+    decl = declination(pos.lat, pos.lng, now.getFullYear() + now.getMonth() / 12);
+    drawHeading();
     var km = angDist(pos, KAABA) * EARTH_KM;
     $('bearing').textContent = b.toFixed(1) + '\u00B0 from north';
     $('detail').textContent = 'Towards ' + compassWord(b) + ' \u00B7 ' +
@@ -243,6 +318,92 @@
     if (!manual) return;
     setPosition({ lat: ev.latlng.lat, lng: ev.latlng.lng }, 0);
     showStatus('Line drawn from the point you tapped. Tap again to adjust it.');
+  });
+
+  // ---------- Compass (which way the phone is facing) ----------
+
+  var compassOn = false, magHeading = null, gotReading = false, drawQueued = false, calibShown = false;
+
+  function screenAngle() {
+    if (window.screen && screen.orientation && typeof screen.orientation.angle === 'number') return screen.orientation.angle;
+    return typeof window.orientation === 'number' ? window.orientation : 0;
+  }
+
+  function onOrient(e) {
+    if (!compassOn) return;
+    var raw = null;
+    if (typeof e.webkitCompassHeading === 'number' && !isNaN(e.webkitCompassHeading)) raw = e.webkitCompassHeading;   // iPhone
+    else if (e.absolute === true && typeof e.alpha === 'number') raw = 360 - e.alpha;                              // Android
+    if (raw === null) return;
+    raw = (raw + screenAngle() + 360) % 360;
+    gotReading = true;
+    if (magHeading === null) magHeading = raw;
+    else magHeading = (magHeading + ((raw - magHeading + 540) % 360 - 180) * 0.25 + 360) % 360;   // smooth out jitter
+
+    var acc = e.webkitCompassAccuracy;
+    if (typeof acc === 'number' && (acc < 0 || acc > 25)) {
+      if (!calibShown) { calibShown = true; showStatus('The compass is not steady. Move the phone in a figure-8 a few times, away from metal.'); }
+    } else if (calibShown) { calibShown = false; hideStatus(); }
+
+    if (!drawQueued) { drawQueued = true; requestAnimationFrame(drawHeading); }
+  }
+
+  function drawHeading() {
+    drawQueued = false;
+    var arrow = document.getElementById('meArrow'), turn = $('turn');
+    if (!compassOn || magHeading === null) {
+      if (arrow) arrow.setAttribute('hidden', '');
+      turn.hidden = true;
+      return;
+    }
+    var heading = (magHeading + decl + 360) % 360;      // true north, same as the map
+    if (arrow) {
+      arrow.removeAttribute('hidden');
+      arrow.style.transform = 'rotate(' + heading.toFixed(1) + 'deg)';
+    }
+    if (qibla === null) { turn.hidden = true; return; }
+    var delta = (qibla - heading + 540) % 360 - 180;
+    var ok = Math.abs(delta) <= 3;
+    if (arrow) arrow.setAttribute('class', ok ? 'me-arrow ok' : 'me-arrow');
+    turn.hidden = false;
+    turn.className = ok ? 'ok' : '';
+    turn.textContent = ok ? '\u2713 You are facing the Qibla'
+      : (delta > 0 ? 'Turn right ' : 'Turn left ') + Math.round(Math.abs(delta)) + '\u00B0';
+  }
+
+  function listenCompass(noReadingMsg) {
+    compassOn = true; magHeading = null; gotReading = false;
+    $('btnCompass').className = 'on';
+    window.addEventListener('deviceorientationabsolute', onOrient, true);
+    window.addEventListener('deviceorientation', onOrient, true);
+    showStatus('Hold the phone flat, like a plate, with its top pointing away from you.');
+    setTimeout(function () {
+      if (!compassOn) return;
+      if (gotReading) { if (!calibShown) hideStatus(); }
+      else showStatus(noReadingMsg || 'This phone or browser is not giving a compass reading. Use the gold line against the streets instead.');
+    }, 3500);
+  }
+
+  function stopCompass() {
+    compassOn = false; magHeading = null; calibShown = false;
+    $('btnCompass').className = '';
+    window.removeEventListener('deviceorientationabsolute', onOrient, true);
+    window.removeEventListener('deviceorientation', onOrient, true);
+    hideStatus();
+    drawHeading();
+  }
+
+  $('btnCompass').addEventListener('click', function () {
+    if (compassOn) { stopCompass(); return; }
+    var DOE = window.DeviceOrientationEvent;
+    if (!DOE) { showStatus('This phone or browser has no compass feature.'); return; }
+    if (typeof DOE.requestPermission === 'function') {          // iPhone asks first
+      DOE.requestPermission().then(function (res) {
+        // Even on a "no", listen anyway: some phones answer no here but still give readings.
+        listenCompass(res === 'granted' ? '' :
+          'Compass access was not allowed. Close this page fully, open it again, tap Compass and choose Allow.');
+      }).catch(function () { listenCompass(); });
+    } else listenCompass();
   });
 
   // ---------- Buttons ----------
